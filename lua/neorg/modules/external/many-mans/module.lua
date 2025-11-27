@@ -15,6 +15,7 @@ module.setup = function()
 			"core.qol.todo_items",
 			"core.esupports.hop",
 			"core.journal",
+      "core.tempus",
 		},
 	}
 end
@@ -79,6 +80,34 @@ module.private = {
 		end
 		return node_tree
 	end,
+
+  parse_detached_mod_ext = function(input)
+    local sep = "|" -- Default to pipe if no separator is provided
+    local pattern = string.format("([^%s]+)", sep)
+    local detmodext = {
+      priority = nil,
+      due_date = nil,
+      task_state = nil,
+    }
+
+    input:gsub(pattern, function(c)
+      local priority = c:match(" *# *(.+)")
+      local due_date = c:match(" *< *(.+)")
+      local timestamp = c:match(" *@ *(.+)")
+      if priority then
+        detmodext.priority = priority
+      elseif due_date then
+        detmodext.due_date = due_date
+      elseif timestamp then
+        detmodext.due_date = timestamp
+      else
+        detmodext.task_state = c
+      end
+    end)
+
+    -- vim.print(detmodext)
+    return detmodext
+  end,
 
 	-- Search for a pattern in the current buffer
 	search_pattern = function(pattern)
@@ -561,15 +590,27 @@ module.public = {
 		end,
 
 		find_tasks_in_workspace = function(base_directory)
-			local rg_command = [[rg '^\*{1,8} \(\s*(-?)\s*x*\?*!*_*\+*=*\)' --glob '*.norg' --line-number ]]
+			local rg_command = [[ rg '^\*{1,8} \([^)]+\)' --glob '*.norg' --line-number ]]
 				.. base_directory
 			return vim.fn.systemlist(rg_command)
 		end,
 
 		parse_task_line = function(line)
 			local file, lnum, text = line:match("([^:]+):(%d+):(.*)")
-			local task_state = text:match("%((.)%)")
-			return file, tonumber(lnum), text, task_state
+      local detached_mod_ext = text:match("[*-]+ %((.+)%)")
+      local detmodext = module.private.parse_detached_mod_ext(detached_mod_ext)
+      local due_date = detmodext.due_date
+      local task_state = detmodext.task_state
+      local priority = detmodext.priority
+      if due_date then
+        local parsed_due_date = module.required["core.tempus"].parse_date(due_date)
+        if type(parsed_due_date) ~= "string" then
+          due_date = parsed_due_date
+        else
+          due_date = nil
+        end
+      end
+			return file, tonumber(lnum), text, task_state, due_date, priority
 		end,
 
 		add_agenda_data = function(task)
@@ -592,7 +633,7 @@ module.public = {
 			-- Filter and map tasks
 			local task_list = {}
 			for _, line in ipairs(lines) do
-				local file, lnum, text, task_state_symbol = module.public["task-man"].parse_task_line(line)
+				local file, lnum, text, task_state_symbol, due_date, priority = module.public["task-man"].parse_task_line(line)
 				if not blacklisted_state_icons[task_state_symbol] and file and lnum and text then
 					local task = {
 						state = module.public["task-man"].symbol_to_icon_mapping[task_state_symbol],
@@ -600,6 +641,22 @@ module.public = {
 						lnum = lnum,
 						task = text,
 					}
+          if due_date then
+            task.deadline = {
+              year = due_date.year,
+              month = due_date.month and due_date.month.number,
+              day = due_date.day,
+              hour = "--",
+              minute = "--",
+            }
+            if due_date.time then
+              task.deadline.hour = due_date.time.hour
+              task.deadline.minute = due_date.time.minute
+            end
+          end
+          if priority then
+            task.priority = priority
+          end
 					table.insert(task_list, module.public["task-man"].add_agenda_data(task))
 				end
 			end

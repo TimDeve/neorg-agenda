@@ -181,6 +181,13 @@ module.private = {
 		return priority_a < priority_b
 	end,
 
+	-- Sort function to prioritize by priority
+	sort_by_priority = function(a, b)
+		local priority_a = a.priority or "Z"
+		local priority_b = b.priority or "Z"
+		return priority_a < priority_b
+	end,
+
 	--- Due to repetition of overdue, this_week and next_week lines,
 	--- we create a function that can repeatedly generate the buffer lines.
 	--- @param task table
@@ -496,6 +503,7 @@ module.public = {
 		table.sort(scheduled, module.private.sort_by_time_and_priority)
 		table.sort(next_week, module.private.sort_by_time_and_priority)
 		table.sort(this_week, module.private.sort_by_time_and_priority)
+    table.sort(miscellaneous, module.private.sort_by_priority)
 
 		module.private.insert_task_lines(buffer_lines, "Today", today, current_time)
 		module.private.insert_task_lines(buffer_lines, "Overdue", overdue, current_time)
@@ -505,17 +513,17 @@ module.public = {
 
 		table.insert(buffer_lines, "** Miscellaneous")
 		for _, task in ipairs(miscellaneous) do
-			local unscheduled_str = "*"
+			local unscheduled_str = ""
 			unscheduled_str = unscheduled_str
 				.. "{:"
 				.. task.filename
 				.. ":"
 				.. string.gsub(task.task, "%b()", "")
-				.. "}[unscheduled]*"
+				.. "}[*unscheduled*]"
 
 			local task_str = "\\[" .. task.state .. "\\] " .. (task.task):match("%)%s*(.+)")
 			local tags_str = "`untagged`"
-			local priority_str = "*unprioritised*"
+			local priority_str = " *" .. (task.priority or "~") .. "* "
 			local line_str = "   " .. unscheduled_str
 			line_str = line_str .. " :: " .. priority_str
 			line_str = line_str .. " :: " .. task_str
